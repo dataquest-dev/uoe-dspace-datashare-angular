@@ -56,7 +56,9 @@ jobs:
       DSPACE_INFO_ENABLECOOKIECONSENTPOPUP: false
       # When Chrome version is specified, we pin to a specific version of Chrome
       # Comment this out to use the latest release
-      #CHROME_VERSION: "90.0.4430.212-1"
+      # Pinned to 157: Cypress 14.x aborts on Chrome 158 ("* is not a valid URL", cypress-io/cypress#35195).
+      # Unpin after upgrading to Cypress 15 (upstream DSpace/dspace-angular#6560).
+      CHROME_VERSION: "157.0.8103.78-1"
       # Bump Node heap size (OOM in CI after upgrading to Angular 15)
       NODE_OPTIONS: '--max-old-space-size=4096'
       # Project name to use when running "docker compose" prior to e2e tests
