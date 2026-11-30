@@ -1,5 +1,8 @@
 import { Injectable } from '@angular/core';
-import { Observable } from 'rxjs';
+import {
+  Observable,
+  OperatorFunction,
+} from 'rxjs';
 import { map } from 'rxjs/operators';
 
 import { FollowLinkConfig } from '../../shared/utils/follow-link-config.model';
@@ -16,11 +19,23 @@ import { PaginatedList } from '../data/paginated-list.model';
 import { RemoteData } from '../data/remote-data';
 import { RequestService } from '../data/request.service';
 import { HALEndpointService } from '../shared/hal-endpoint.service';
-import {
-  getFirstSucceededRemoteData,
-  getRemoteDataPayload,
-} from '../shared/operators';
+import { getFirstCompletedRemoteData } from '../shared/operators';
 import { UsageReport } from './models/usage-report.model';
+
+/**
+ * Emit the payload of the first completed response, or error when that response failed. Waiting for a successful
+ * response only would leave the statistics pages loading forever when the REST API fails or times out.
+ */
+const getFirstCompletedPayloadOrError = <T>(): OperatorFunction<RemoteData<T>, T> =>
+  (source: Observable<RemoteData<T>>) => source.pipe(
+    getFirstCompletedRemoteData(),
+    map((rd: RemoteData<T>) => {
+      if (rd.hasFailed) {
+        throw new Error(rd.errorMessage);
+      }
+      return rd.payload;
+    }),
+  );
 
 /**
  * A service to retrieve {@link UsageReport}s from the REST API
@@ -42,8 +57,7 @@ export class UsageReportDataService extends IdentifiableDataService<UsageReport>
 
   getStatistic(scope: string, type: string): Observable<UsageReport> {
     return this.findById(`${scope}_${type}`).pipe(
-      getFirstSucceededRemoteData(),
-      getRemoteDataPayload(),
+      getFirstCompletedPayloadOrError(),
     );
   }
 
@@ -55,9 +69,22 @@ export class UsageReportDataService extends IdentifiableDataService<UsageReport>
       currentPage: page,
       elementsPerPage: size,
     }, true, false).pipe(
-      getFirstSucceededRemoteData(),
-      getRemoteDataPayload(),
+      getFirstCompletedPayloadOrError(),
       map((list) => list.page),
+    );
+  }
+
+  /**
+   * Retrieve one page of the points of a usage report that the server pages (see {@link UsageReport#pointsPage}).
+   *
+   * @param report          the usage report, as first retrieved
+   * @param currentPage     the page to retrieve, starting at 1
+   * @param elementsPerPage the number of points per page
+   */
+  getStatisticPage(report: UsageReport, currentPage: number, elementsPerPage: number): Observable<RemoteData<UsageReport>> {
+    const href = this.buildHrefFromFindOptions(report._links.self.href, { currentPage, elementsPerPage });
+    return this.findByHref(href).pipe(
+      getFirstCompletedRemoteData(),
     );
   }
 
