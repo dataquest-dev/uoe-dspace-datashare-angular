@@ -8,11 +8,15 @@ import {
   Router,
 } from '@angular/router';
 import {
+  BehaviorSubject,
   combineLatest,
+  EMPTY,
   Observable,
 } from 'rxjs';
 import {
+  catchError,
   map,
+  shareReplay,
   switchMap,
 } from 'rxjs/operators';
 
@@ -51,6 +55,11 @@ export abstract class StatisticsPageDirective<T extends DSpaceObject> implements
 
   hasData$: Observable<boolean>;
 
+  /**
+   * Emits true once the usage reports could not be loaded, so the page shows an error instead of loading forever.
+   */
+  reportsFailed$ = new BehaviorSubject<boolean>(false);
+
   protected route = inject(ActivatedRoute);
   protected router = inject(Router);
   protected usageReportService = inject(UsageReportDataService);
@@ -59,7 +68,14 @@ export abstract class StatisticsPageDirective<T extends DSpaceObject> implements
 
   ngOnInit(): void {
     this.scope$ = this.getScope$();
-    this.reports$ = this.getReports$();
+    this.reports$ = this.getReports$().pipe(
+      catchError(() => {
+        this.reportsFailed$.next(true);
+        return EMPTY;
+      }),
+      // the template and hasData$ share one retrieval, so a failure is reported once
+      shareReplay({ bufferSize: 1, refCount: true }),
+    );
     this.hasData$ = this.reports$.pipe(
       map((reports) => reports.some(
         (report) => report.points.length > 0,

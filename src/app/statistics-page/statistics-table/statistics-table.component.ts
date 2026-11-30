@@ -17,10 +17,15 @@ import {
   Observable,
   of,
 } from 'rxjs';
-import { map } from 'rxjs/operators';
+import {
+  map,
+  startWith,
+  switchMap,
+} from 'rxjs/operators';
 
 import { DSONameService } from '../../core/breadcrumbs/dso-name.service';
 import { DSpaceObjectDataService } from '../../core/data/dspace-object-data.service';
+import { RemoteData } from '../../core/data/remote-data';
 import { PaginationService } from '../../core/pagination/pagination.service';
 import {
   getFinishedRemoteData,
@@ -30,9 +35,23 @@ import {
   Point,
   UsageReport,
 } from '../../core/statistics/models/usage-report.model';
-import { isEmpty } from '../../shared/empty.util';
+import { UsageReportDataService } from '../../core/statistics/usage-report-data.service';
+import {
+  hasValue,
+  isEmpty,
+} from '../../shared/empty.util';
+import { ThemedLoadingComponent } from '../../shared/loading/themed-loading.component';
 import { PaginationComponent } from '../../shared/pagination/pagination.component';
 import { PaginationComponentOptions } from '../../shared/pagination/pagination-component-options.model';
+
+/**
+ * The points of one page of a statistics table, or the state of retrieving that page from the server.
+ */
+interface PointsPage {
+  points: Point[];
+  loading: boolean;
+  failed: boolean;
+}
 
 /**
  * Component representing a statistics table for a given usage report.
@@ -42,7 +61,7 @@ import { PaginationComponentOptions } from '../../shared/pagination/pagination-c
   templateUrl: './statistics-table.component.html',
   styleUrls: ['./statistics-table.component.scss'],
   standalone: true,
-  imports: [NgIf, NgFor, AsyncPipe, TranslateModule, PaginationComponent],
+  imports: [NgIf, NgFor, AsyncPipe, TranslateModule, PaginationComponent, ThemedLoadingComponent],
 })
 export class StatisticsTableComponent implements OnInit, OnDestroy {
 
@@ -74,14 +93,20 @@ export class StatisticsTableComponent implements OnInit, OnDestroy {
   paginationOptions: PaginationComponentOptions;
 
   /**
-   * The points to render for the currently selected page.
+   * The points to render for the currently selected page, or whether that page failed to load.
    */
-  paginatedPoints$: Observable<Point[]>;
+  currentPage$: Observable<PointsPage>;
+
+  /**
+   * The total number of points across all pages.
+   */
+  totalPoints: number;
 
   constructor(
     protected dsoService: DSpaceObjectDataService,
     protected nameService: DSONameService,
     protected paginationService: PaginationService,
+    protected usageReportService: UsageReportDataService,
     private translateService: TranslateService,
   ) {
 
@@ -92,6 +117,7 @@ export class StatisticsTableComponent implements OnInit, OnDestroy {
     if (this.hasData) {
       this.headers = Object.keys(this.report.points[0].values);
     }
+    this.totalPoints = this.isPagedByServer() ? this.report.pointsPage.totalElements : this.report.points.length;
 
     this.paginationOptions = Object.assign(new PaginationComponentOptions(), {
       // Unique per report AND scope so multiple tables paginate independently and a report doesn't pick up
@@ -103,11 +129,39 @@ export class StatisticsTableComponent implements OnInit, OnDestroy {
       currentPage: 1,
     });
 
-    this.paginatedPoints$ = this.paginationService.getCurrentPagination(this.paginationOptions.id, this.paginationOptions).pipe(
-      map((pagination) => {
-        const start = (pagination.currentPage - 1) * pagination.pageSize;
-        return this.report.points.slice(start, start + pagination.pageSize);
-      }),
+    this.currentPage$ = this.paginationService.getCurrentPagination(this.paginationOptions.id, this.paginationOptions).pipe(
+      switchMap((pagination) => this.isPagedByServer()
+        ? this.getServerPage(pagination.currentPage, pagination.pageSize)
+        : of(this.getClientPage(pagination.currentPage, pagination.pageSize))),
+    );
+  }
+
+  /**
+   * Whether the server returns the points of the report one page at a time.
+   */
+  private isPagedByServer(): boolean {
+    return hasValue(this.report.pointsPage);
+  }
+
+  private getClientPage(currentPage: number, pageSize: number): PointsPage {
+    const start = (currentPage - 1) * pageSize;
+    return { points: this.report.points.slice(start, start + pageSize), loading: false, failed: false };
+  }
+
+  /**
+   * Get a page of points from the server. The report already holds its first page, so only other pages and page
+   * sizes are requested.
+   */
+  private getServerPage(currentPage: number, pageSize: number): Observable<PointsPage> {
+    const pointsPage = this.report.pointsPage;
+    if (currentPage === pointsPage.currentPage + 1 && pageSize === pointsPage.elementsPerPage) {
+      return of({ points: this.report.points, loading: false, failed: false });
+    }
+    return this.usageReportService.getStatisticPage(this.report, currentPage, pageSize).pipe(
+      map((rd: RemoteData<UsageReport>) => rd.hasSucceeded
+        ? { points: rd.payload.points, loading: false, failed: false }
+        : { points: [], loading: false, failed: true }),
+      startWith({ points: [], loading: true, failed: false }),
     );
   }
 
