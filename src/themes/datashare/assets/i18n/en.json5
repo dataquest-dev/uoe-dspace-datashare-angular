@@ -34,6 +34,7 @@
   "item.page.type": "Type",
   "item.page.doi": "Persistent Identifier",
   "item.page.doi.pending": "DOI registration in progress",
+  "item.page.isversionof": "Relation (Is Version Of)",
   "item.page.referenced": "Relation (Is Referenced By)",
   "item.page.replaced": "Relation (Is Replaced By)",
 
