@@ -36,6 +36,11 @@ declare global {
              loginViaForm(email: string, password: string): typeof loginViaForm;
 
             /**
+             * Pin the admin sidebar open (expanded), retrying if the app drops the pin.
+             */
+            pinAdminSidebar(): typeof pinAdminSidebar;
+
+            /**
              * Generate view event for given object. Useful for testing statistics pages with
              * pre-generated statistics. This just generates a single "hit", but can be called multiple times to
              * generate multiple hits.
@@ -119,6 +124,31 @@ function loginViaForm(email: string, password: string): void {
 }
 // Add as a Cypress command (i.e. assign to 'cy.loginViaForm')
 Cypress.Commands.add('loginViaForm', loginViaForm);
+
+/**
+ * Pin the admin sidebar open.
+ * Right after login the app lands on reload/<ts>, redirects to the target page and briefly
+ * re-checks authentication, during which the admin sidebar is removed and rendered again,
+ * collapsed. A pin clicked before that is lost, so check the pin afterwards and click again.
+ * @param attemptsLeft how many more times to click the toggle
+ */
+function pinAdminSidebar(attemptsLeft = 3): void {
+  cy.location('pathname').should('not.contain', '/reload/');
+  cy.get('#sidebar-collapse-toggle').click();
+  // Give a pending re-render of the sidebar time to happen before checking the pin
+  cy.wait(1000);
+  // The "pin" icon (double right angle) is only shown while the sidebar is not pinned
+  cy.get('#sidebar-collapse-toggle').then(($toggle) => {
+    if ($toggle.find('.fa-angle-double-right').length > 0) {
+      if (attemptsLeft <= 1) {
+        throw new Error('The admin sidebar could not be pinned open');
+      }
+      pinAdminSidebar(attemptsLeft - 1);
+    }
+  });
+}
+// Add as a Cypress command (i.e. assign to 'cy.pinAdminSidebar')
+Cypress.Commands.add('pinAdminSidebar', pinAdminSidebar);
 
 
 /**

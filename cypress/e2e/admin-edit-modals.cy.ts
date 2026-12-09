@@ -9,8 +9,7 @@ describe('Admin Edit Modals', () => {
 
   it('Edit Community modal should pass accessibility tests', () => {
     // Pin the sidebar open
-    //cy.get('#sidebar-collapse-toggle').trigger('mouseover');
-    cy.get('#sidebar-collapse-toggle').click();
+    cy.pinAdminSidebar();
 
     // Click on entry of menu
     cy.get('#admin-menu-section-edit-title').should('be.visible');
@@ -24,8 +23,7 @@ describe('Admin Edit Modals', () => {
 
   it('Edit Collection modal should pass accessibility tests', () => {
     // Pin the sidebar open
-    //cy.get('#sidebar-collapse-toggle').trigger('mouseover');
-    cy.get('#sidebar-collapse-toggle').click();
+    cy.pinAdminSidebar();
 
     // Click on entry of menu
     cy.get('#admin-menu-section-edit-title').should('be.visible');
@@ -39,8 +37,7 @@ describe('Admin Edit Modals', () => {
 
   it('Edit Item modal should pass accessibility tests', () => {
     // Pin the sidebar open
-    //cy.get('#sidebar-collapse-toggle').trigger('mouseover');
-    cy.get('#sidebar-collapse-toggle').click();
+    cy.pinAdminSidebar();
 
     // Click on entry of menu
     cy.get('#admin-menu-section-edit-title').should('be.visible');
