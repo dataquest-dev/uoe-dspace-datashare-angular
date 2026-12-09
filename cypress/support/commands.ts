@@ -100,12 +100,22 @@ Cypress.Commands.add('login', login);
  * @param password password to login as
  */
 function loginViaForm(email: string, password: string): void {
+  // A successful login ends with a full page reload (AuthService.navigateToRedirectUrl).
+  // Mark the current window so we can wait for that reload below: anything a test does
+  // on the old page before the reload (e.g. pinning the admin sidebar) is silently lost.
+  cy.window().then((win: any) => {
+    win.dsBeforeLoginReload = true;
+  });
   // Enter email
   cy.get('[data-test="email"]').type(email);
   // Enter password
   cy.get('[data-test="password"]').type(password);
   // Click login button
   cy.get('[data-test="login-button"]').click();
+  // The new page has a fresh window object without the mark
+  cy.window({ timeout: 15000 }).should((win: any) => {
+    expect(win.dsBeforeLoginReload).to.equal(undefined);
+  });
 }
 // Add as a Cypress command (i.e. assign to 'cy.loginViaForm')
 Cypress.Commands.add('loginViaForm', loginViaForm);
