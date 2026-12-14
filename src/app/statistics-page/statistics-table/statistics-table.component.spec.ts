@@ -1,3 +1,4 @@
+/* eslint-disable max-classes-per-file */
 import {
   Component,
   DebugElement,
@@ -10,14 +11,24 @@ import {
 } from '@angular/core/testing';
 import { By } from '@angular/platform-browser';
 import { TranslateModule } from '@ngx-translate/core';
-import { BehaviorSubject } from 'rxjs';
+import {
+  BehaviorSubject,
+  Subject,
+} from 'rxjs';
 
 import { DSONameService } from '../../core/breadcrumbs/dso-name.service';
 import { DSpaceObjectDataService } from '../../core/data/dspace-object-data.service';
 import { PaginationService } from '../../core/pagination/pagination.service';
+import { PageInfo } from '../../core/shared/page-info.model';
 import { UsageReport } from '../../core/statistics/models/usage-report.model';
+import { UsageReportDataService } from '../../core/statistics/usage-report-data.service';
+import { ThemedLoadingComponent } from '../../shared/loading/themed-loading.component';
 import { PaginationComponent } from '../../shared/pagination/pagination.component';
 import { PaginationComponentOptions } from '../../shared/pagination/pagination-component-options.model';
+import {
+  createFailedRemoteDataObject$,
+  createSuccessfulRemoteDataObject$,
+} from '../../shared/remote-data.utils';
 import { StatisticsTableComponent } from './statistics-table.component';
 
 /**
@@ -38,6 +49,14 @@ class MockPaginationComponent {
   @Input() retainScrollPosition: boolean;
 }
 
+@Component({
+  selector: 'ds-loading',
+  standalone: true,
+  template: '',
+})
+class MockLoadingComponent {
+}
+
 describe('StatisticsTableComponent', () => {
 
   let component: StatisticsTableComponent;
@@ -50,11 +69,28 @@ describe('StatisticsTableComponent', () => {
     clearPagination: (_id: string) => undefined,
   };
 
+  let usageReportService: jasmine.SpyObj<UsageReportDataService>;
+
   const setPage = (currentPage: number, pageSize = 10) => {
     currentPagination$.next(Object.assign(new PaginationComponentOptions(), { currentPage, pageSize }));
   };
 
+  const createPoints = (from: number, to: number) => {
+    const points = [];
+    for (let i = from; i < to; i++) {
+      points.push({
+        id: `item_${i}`,
+        label: `item_${i}`,
+        values: {
+          views: i,
+        },
+      });
+    }
+    return points;
+  };
+
   beforeEach(waitForAsync(() => {
+    usageReportService = jasmine.createSpyObj('usageReportService', ['getStatisticPage']);
     currentPagination$ = new BehaviorSubject(Object.assign(new PaginationComponentOptions(), { currentPage: 1, pageSize: 10 }));
 
     TestBed.configureTestingModule({
@@ -66,11 +102,12 @@ describe('StatisticsTableComponent', () => {
         { provide: DSpaceObjectDataService, useValue: {} },
         { provide: DSONameService, useValue: {} },
         { provide: PaginationService, useValue: paginationService },
+        { provide: UsageReportDataService, useValue: usageReportService },
       ],
     })
       .overrideComponent(StatisticsTableComponent, {
-        remove: { imports: [PaginationComponent] },
-        add: { imports: [MockPaginationComponent] },
+        remove: { imports: [PaginationComponent, ThemedLoadingComponent] },
+        add: { imports: [MockPaginationComponent, MockLoadingComponent] },
       })
       .compileComponents();
   }));
@@ -175,6 +212,13 @@ describe('StatisticsTableComponent', () => {
       fixture.detectChanges();
     });
 
+    it('should page through the points of the report without requesting pages from the server', () => {
+      setPage(2);
+      fixture.detectChanges();
+
+      expect(usageReportService.getStatisticPage).not.toHaveBeenCalled();
+    });
+
     it('should pass the full report size to the pagination control', () => {
       expect(de.query(By.directive(MockPaginationComponent)).componentInstance.collectionSize)
         .toEqual(numberOfPoints);
@@ -220,6 +264,116 @@ describe('StatisticsTableComponent', () => {
       expect(de.queryAll(By.css('[data-test="statistics-label"]')).length)
         .toEqual(remaining);
       expect(de.query(By.css(`td.item_${numberOfPoints - 1}-views-data`))).toBeTruthy();
+    });
+  });
+
+  describe('when the server pages the points of the report', () => {
+
+    const totalPoints = 25;
+    let report: UsageReport;
+
+    beforeEach(() => {
+      report = Object.assign(new UsageReport(), {
+        id: 'site_TotalVisits',
+        points: createPoints(0, 10),
+        pointsPage: new PageInfo({ elementsPerPage: 10, totalElements: totalPoints, totalPages: 3, currentPage: 0 }),
+      });
+      component.report = report;
+      component.ngOnInit();
+      fixture.detectChanges();
+    });
+
+    it('should pass the total number of points to the pagination control', () => {
+      const pagination = de.query(By.directive(MockPaginationComponent)).componentInstance;
+      expect(pagination.collectionSize).toEqual(totalPoints);
+      expect(pagination.hideGear).toBeFalse();
+    });
+
+    it('should render the first page from the report without requesting it again', () => {
+      expect(usageReportService.getStatisticPage).not.toHaveBeenCalled();
+      expect(de.queryAll(By.css('[data-test="statistics-label"]')).length).toEqual(10);
+      expect(de.query(By.css('td.item_0-views-data'))).toBeTruthy();
+    });
+
+    it('should request and render the next page from the server when the current page changes', () => {
+      usageReportService.getStatisticPage.and.returnValue(createSuccessfulRemoteDataObject$(
+        Object.assign(new UsageReport(), { points: createPoints(10, 20) }),
+      ));
+
+      setPage(2);
+      fixture.detectChanges();
+
+      expect(usageReportService.getStatisticPage).toHaveBeenCalledWith(report, 2, 10);
+      expect(de.queryAll(By.css('[data-test="statistics-label"]')).length).toEqual(10);
+      expect(de.query(By.css('td.item_0-views-data'))).toBeNull();
+      expect(de.query(By.css('td.item_10-views-data'))).toBeTruthy();
+    });
+
+    it('should render the first page from the report again without a request when going back to it', () => {
+      usageReportService.getStatisticPage.and.returnValue(createSuccessfulRemoteDataObject$(
+        Object.assign(new UsageReport(), { points: createPoints(10, 20) }),
+      ));
+
+      setPage(2);
+      setPage(1);
+      fixture.detectChanges();
+
+      expect(usageReportService.getStatisticPage).toHaveBeenCalledTimes(1);
+      expect(de.query(By.css('td.item_0-views-data'))).toBeTruthy();
+    });
+
+    it('should request the first page from the server when the report holds another page', () => {
+      usageReportService.getStatisticPage.and.returnValue(createSuccessfulRemoteDataObject$(
+        Object.assign(new UsageReport(), { points: createPoints(0, 10) }),
+      ));
+      component.report = Object.assign(new UsageReport(), {
+        id: 'site_TotalVisits',
+        points: createPoints(10, 20),
+        pointsPage: new PageInfo({ elementsPerPage: 10, totalElements: totalPoints, totalPages: 3, currentPage: 1 }),
+      });
+
+      component.ngOnInit();
+      fixture.detectChanges();
+
+      expect(usageReportService.getStatisticPage).toHaveBeenCalledWith(component.report, 1, 10);
+      expect(de.query(By.css('td.item_0-views-data'))).toBeTruthy();
+      expect(de.query(By.css('td.item_10-views-data'))).toBeNull();
+    });
+
+    it('should show a loading indicator instead of the previous rows while a page is requested', () => {
+      usageReportService.getStatisticPage.and.returnValue(new Subject());
+
+      setPage(2);
+      fixture.detectChanges();
+
+      expect(de.query(By.directive(MockLoadingComponent))).toBeTruthy();
+      expect(de.queryAll(By.css('[data-test="statistics-label"]')).length).toEqual(0);
+    });
+
+    it('should not show a loading indicator once the page is shown', () => {
+      expect(de.query(By.directive(MockLoadingComponent))).toBeNull();
+    });
+
+    it('should request a page of the selected size from the server', () => {
+      usageReportService.getStatisticPage.and.returnValue(createSuccessfulRemoteDataObject$(
+        Object.assign(new UsageReport(), { points: createPoints(0, 20) }),
+      ));
+
+      setPage(1, 20);
+      fixture.detectChanges();
+
+      expect(usageReportService.getStatisticPage).toHaveBeenCalledWith(report, 1, 20);
+      expect(de.queryAll(By.css('[data-test="statistics-label"]')).length).toEqual(20);
+    });
+
+    it('should show an error instead of rows when the page cannot be loaded', () => {
+      usageReportService.getStatisticPage.and.returnValue(createFailedRemoteDataObject$('Internal Server Error', 500));
+
+      setPage(2);
+      fixture.detectChanges();
+
+      expect(de.query(By.css('[data-test="statistics-page-error"]'))).toBeTruthy();
+      expect(de.queryAll(By.css('[data-test="statistics-label"]')).length).toEqual(0);
     });
   });
 

@@ -8,6 +8,7 @@ import {
 import { typedObject } from '../../cache/builders/build-decorators';
 import { HALLink } from '../../shared/hal-link.model';
 import { HALResource } from '../../shared/hal-resource.model';
+import { PageInfo } from '../../shared/page-info.model';
 import { ResourceType } from '../../shared/resource-type';
 import { excludeFromEquals } from '../../utilities/equals.decorators';
 import { USAGE_REPORT } from './usage-report.resource-type';
@@ -36,6 +37,13 @@ export class UsageReport extends HALResource {
 
   @autoserialize
   points: Point[];
+
+  /**
+   * Paging of the points, only present when the server returns them one page at a time (the repository-wide
+   * report of the most viewed items). The points then hold the current page only.
+   */
+  @autoserializeAs(PageInfo)
+  pointsPage?: PageInfo;
 
   @deserialize
   _links: {

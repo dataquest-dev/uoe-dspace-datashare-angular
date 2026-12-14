@@ -4833,7 +4833,11 @@
 
   "statistics.page.no-data": "No data available",
 
+  "statistics.page.error": "The statistics could not be loaded. Please try again later.",
+
   "statistics.table.no-data": "No data available",
+
+  "statistics.table.page-error": "This page of statistics could not be loaded. Please try again later.",
 
   "statistics.table.title.TotalVisits": "Total visits",
 

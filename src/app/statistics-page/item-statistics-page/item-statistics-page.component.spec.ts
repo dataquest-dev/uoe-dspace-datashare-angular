@@ -11,7 +11,10 @@ import {
   Router,
 } from '@angular/router';
 import { TranslateModule } from '@ngx-translate/core';
-import { of as observableOf } from 'rxjs';
+import {
+  of as observableOf,
+  throwError,
+} from 'rxjs';
 
 import { AuthService } from '../../core/auth/auth.service';
 import { DSONameService } from '../../core/breadcrumbs/dso-name.service';
@@ -116,5 +119,23 @@ describe('ItemStatisticsPageComponent', () => {
       .toBeTruthy();
     expect(de.query(By.css('ds-statistics-table.item_id-TopCities-report')).nativeElement)
       .toBeTruthy();
+  });
+
+  describe('when a usage report cannot be loaded', () => {
+
+    beforeEach(() => {
+      const usageReportService = TestBed.inject(UsageReportDataService);
+      (usageReportService.getStatistic as jasmine.Spy).and.returnValue(
+        throwError(() => new Error('Internal Server Error')),
+      );
+      fixture = TestBed.createComponent(ItemStatisticsPageComponent);
+      de = fixture.debugElement;
+      fixture.detectChanges();
+    });
+
+    it('should show an error instead of a never-ending loading indicator', () => {
+      expect(de.query(By.css('[data-test="statistics-error"]'))).toBeTruthy();
+      expect(de.query(By.css('ds-loading'))).toBeNull();
+    });
   });
 });

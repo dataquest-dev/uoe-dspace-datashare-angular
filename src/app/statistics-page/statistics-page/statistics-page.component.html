@@ -10,7 +10,11 @@
 
   <ng-container *ngVar="reports$ | async as reports">
 
-    <ng-container *ngIf="!reports">
+    <div *ngIf="reportsFailed$ | async" class="alert alert-danger" role="alert" data-test="statistics-error">
+      {{ 'statistics.page.error' | translate }}
+    </div>
+
+    <ng-container *ngIf="!reports && (reportsFailed$ | async) !== true">
       <ds-loading></ds-loading>
     </ng-container>
 

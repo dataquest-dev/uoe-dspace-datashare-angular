@@ -11,7 +11,11 @@ import {
   Router,
 } from '@angular/router';
 import { TranslateModule } from '@ngx-translate/core';
-import { of as observableOf } from 'rxjs';
+import {
+  Observable,
+  of as observableOf,
+  throwError,
+} from 'rxjs';
 
 import { AuthService } from '../../core/auth/auth.service';
 import { DSONameService } from '../../core/breadcrumbs/dso-name.service';
@@ -29,6 +33,7 @@ describe('SiteStatisticsPageComponent', () => {
   let component: SiteStatisticsPageComponent;
   let de: DebugElement;
   let fixture: ComponentFixture<SiteStatisticsPageComponent>;
+  let usageReportService: { searchStatistics: () => Observable<UsageReport[]> };
 
   beforeEach(waitForAsync(() => {
 
@@ -38,7 +43,7 @@ describe('SiteStatisticsPageComponent', () => {
     const router = {
     };
 
-    const usageReportService = {
+    usageReportService = {
       searchStatistics: () => observableOf([
         Object.assign(
           new UsageReport(), {
@@ -109,5 +114,20 @@ describe('SiteStatisticsPageComponent', () => {
   it('should show a statistics table for each usage report', () => {
     expect(de.query(By.css('ds-statistics-table.site_id-TotalVisits-report')).nativeElement)
       .toBeTruthy();
+  });
+
+  describe('when the usage reports cannot be loaded', () => {
+
+    beforeEach(() => {
+      usageReportService.searchStatistics = () => throwError(() => new Error('Internal Server Error'));
+      fixture = TestBed.createComponent(SiteStatisticsPageComponent);
+      de = fixture.debugElement;
+      fixture.detectChanges();
+    });
+
+    it('should show an error instead of a never-ending loading indicator', () => {
+      expect(de.query(By.css('[data-test="statistics-error"]'))).toBeTruthy();
+      expect(de.query(By.css('ds-loading'))).toBeNull();
+    });
   });
 });
