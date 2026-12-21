@@ -53,7 +53,7 @@ jobs:
     # Only 'UoEMainLibrary/dspace-datashare-angular' publishes images. PRs never publish, so they also run on forked repos.
     if: github.event_name == 'pull_request' || github.repository == 'uoemainlibrary/dspace-datashare-angular'
     # Use the reusable-docker-build.yml script from our backend repo to build our Docker image
-    uses: UoEMainLibrary/dspace-datashare-backend/.github/workflows/reusable-docker-build.yml@datashare-UoEMainLibrary-dspace-8_x
+    uses: dataquest-dev/uoe-dspace-datashare-backend/.github/workflows/reusable-docker-build.yml@uoe/docker-images-ghcr
     with:
       build_id: dspace-angular-dist
       image_name: uoemainlibrary/datashare/dspace-angular
