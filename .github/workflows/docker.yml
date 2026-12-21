@@ -1,18 +1,16 @@
-# DSpace Docker image build for hub.docker.com
+# Edinburgh DataShare Docker image build for GitHub Container Registry (ghcr.io/uoemainlibrary/datashare)
 name: Docker images
 
-# Run this Build for all pushes to 'main' or maintenance branches, or tagged releases.
-# Also run for PRs to ensure PR doesn't break Docker build process
-# NOTE: uses "reusable-docker-build.yml" in DSpace/DSpace to actually build each of the Docker images
-# https://github.com/DSpace/DSpace/blob/main/.github/workflows/reusable-docker-build.yml
-# 
+# Run this Build for all pushes to the DataShare branch, or tagged releases (e.g. "5.0.5").
+# Also run for PRs to ensure PR doesn't break Docker build process. PRs never publish an image.
+# Can also be started by hand. This publishes images tagged with the name of the selected branch or tag.
+# NOTE: uses "reusable-docker-build.yml" in UoEMainLibrary/dspace-datashare-backend to actually build the Docker image
 on:
   push:
     branches:
-      - main
-      - 'dspace-**'
+      - 'datashare-UoEMainLibrary-dspace-8_x'
     tags:
-      - 'dspace-**'
+      - '[0-9]+.[0-9]+.[0-9]+'
     # Don't run if PR is only updating static documentation or IDE/editor rules
     paths-ignore:
       - '.editorconfig'
@@ -34,6 +32,14 @@ on:
       - 'LICENSES_THIRD_PARTY'
       - 'NOTICE'
       - '**/*.md'
+  workflow_dispatch:
+
+# Build one commit at a time per branch. Otherwise a slow older build could overwrite the images of a newer one.
+# NOTE: Only re-run the newest run. A re-run of an older run moves the branch tag back to the old commit.
+# A new commit in a PR cancels the running build of that PR.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
   contents: read  # to fetch code (actions/checkout)
@@ -41,53 +47,30 @@ permissions:
 
 jobs:
   #############################################################
-  # Build/Push the 'dspace/dspace-angular' image
-  #############################################################
-  dspace-angular:
-    # Ensure this job never runs on forked repos. It's only executed for 'dspace/dspace-angular'
-    if: github.repository == 'dspace/dspace-angular'
-    # Use the reusable-docker-build.yml script from DSpace/DSpace repo to build our Docker image
-    uses: DSpace/DSpace/.github/workflows/reusable-docker-build.yml@main
-    with:
-      build_id: dspace-angular-dev
-      image_name: dspace/dspace-angular
-      dockerfile_path: ./Dockerfile
-    secrets:
-      DOCKER_USERNAME: ${{ secrets.DOCKER_USERNAME }}
-      DOCKER_ACCESS_TOKEN: ${{ secrets.DOCKER_ACCESS_TOKEN }}
-
-  #############################################################
-  # Build/Push the 'dspace/dspace-angular' image ('-dist' tag)
+  # Build/Push the 'datashare/dspace-angular' image ('-dist' tag)
   #############################################################
   dspace-angular-dist:
-    # Ensure this job never runs on forked repos. It's only executed for 'dspace/dspace-angular'
-    if: github.repository == 'dspace/dspace-angular'
-    # Use the reusable-docker-build.yml script from DSpace/DSpace repo to build our Docker image
-    uses: DSpace/DSpace/.github/workflows/reusable-docker-build.yml@main
+    # Only 'UoEMainLibrary/dspace-datashare-angular' publishes images. PRs never publish, so they also run on forked repos.
+    if: github.event_name == 'pull_request' || github.repository == 'uoemainlibrary/dspace-datashare-angular'
+    # Use the reusable-docker-build.yml script from our backend repo to build our Docker image
+    uses: UoEMainLibrary/dspace-datashare-backend/.github/workflows/reusable-docker-build.yml@datashare-UoEMainLibrary-dspace-8_x
     with:
       build_id: dspace-angular-dist
-      image_name: dspace/dspace-angular
+      image_name: uoemainlibrary/datashare/dspace-angular
       dockerfile_path: ./Dockerfile.dist
-      # As this is a "dist" image, its tags are all suffixed with "-dist". Otherwise, it uses the same
-      # tagging logic as the primary 'dspace/dspace-angular' image above.
+      # As this is a "dist" (production) image, its tags are all suffixed with "-dist".
+      # This is the tag which 'docker/docker-compose-dist.yml' looks for.
       tags_flavor: suffix=-dist
-    secrets:
-      DOCKER_USERNAME: ${{ secrets.DOCKER_USERNAME }}
-      DOCKER_ACCESS_TOKEN: ${{ secrets.DOCKER_ACCESS_TOKEN }}
-      # Enable redeploy of sandbox & demo if the branch for this image matches the deployment branch of
-      # these sites as specified in reusable-docker-build.xml
-      REDEPLOY_SANDBOX_URL:  ${{ secrets.REDEPLOY_SANDBOX_URL }}
-      REDEPLOY_DEMO_URL:  ${{ secrets.REDEPLOY_DEMO_URL }}
 
   #################################################################################
   # Test Deployment via Docker to ensure newly built images are working properly
   #################################################################################
   docker-deploy:
-    # Ensure this job never runs on forked repos. It's only executed for 'dspace/dspace-angular'
-    if: github.repository == 'dspace/dspace-angular'
+    # Only 'UoEMainLibrary/dspace-datashare-angular' publishes images. PRs never publish, so they also run on forked repos.
+    if: github.event_name == 'pull_request' || github.repository == 'uoemainlibrary/dspace-datashare-angular'
     runs-on: ubuntu-latest
-        # Must run after all major images are built
-    needs: [dspace-angular, dspace-angular-dist]
+    # Must run after the image is built
+    needs: dspace-angular-dist
     env:
       # Override default dspace.server.url & REST 'host' because backend starts at http://127.0.0.1:8080
       dspace__P__server__P__url: http://127.0.0.1:8080/server
@@ -109,16 +92,14 @@ jobs:
           path: /tmp/docker
           merge-multiple: true
       # Load each of the images into Docker by calling "docker image load" for each.
-      # This ensures we are using the images just built & not any prior versions on DockerHub
+      # This ensures we are using the images just built & not any prior versions on GHCR. (If one fails to load, stop here.)
       - name: Load all downloaded Docker images
         run: |
-          find /tmp/docker -type f -name "*.tar" -exec docker image load --input "{}" \;
+          for tar in /tmp/docker/*.tar; do docker image load --input "$tar"; done
           docker image ls -a
       # Start backend using our compose script in the codebase.
       - name: Start backend in Docker
-        # MUST use docker.io as we don't have a copy of this backend image in our GitHub Action,
-        # and docker.io is the only public image. If we ever hit aggressive rate limits at DockerHub,
-        # we may need to consider making the 'ghcr.io' images public & switch this to 'ghcr.io'
+        # Uses the vanilla DSpace backend from docker.io. It is only a test server for the frontend.
         env:
           DOCKER_REGISTRY: docker.io
         run: |
@@ -149,6 +130,9 @@ jobs:
         # Specify the GHCR copy of the production frontend, so that we use the newly built image
         env:
           DOCKER_REGISTRY: ghcr.io
+          DOCKER_OWNER: uoemainlibrary/datashare
+          # If this is a PR, use the base branch name. Else, just use the branch (or tag) name.
+          DSPACE_VER: ${{ github.base_ref || github.ref_name }}
         run: |
           docker compose -f docker/docker-compose-dist.yml up -d
           sleep 10
@@ -165,35 +149,7 @@ jobs:
         if: ${{ failure() }}
         run: |
           docker compose -f docker/docker-compose-dist.yml logs
-      # Now shutdown the production frontend image and startup the development frontend image
-      - name: Shutdown production frontend
-        run: |
-          docker compose -f docker/docker-compose-dist.yml down
-          sleep 10
-          docker container ls
-      - name: Startup development frontend
-        # Specify the GHCR copy of the development frontend, so that we use the newly built image
-        env:
-          DOCKER_REGISTRY: ghcr.io
-        run: |
-          docker compose -f docker/docker-compose.yml up -d
-          sleep 10
-          docker container ls
-      # Verify development frontend started successfully.
-      # 1. First, keep requesting the frontend every 10 seconds to wait until its up. Timeout after 10 minutes.
-      # 2. Once it's responding, check to see if the word "DSpace" appears.
-      #    We cannot check for anything more specific because development mode doesn't have SSR.
-      - name: Verify development frontend is responding properly
-        run: |
-          timeout 10m wget --retry-connrefused -t 0 --waitretry=10 http://127.0.0.1:4000
-          result=$(wget -O- -q http://127.0.0.1:4000)
-          echo "$result"
-          echo "$result" |  grep -oE "DSpace"
-      - name: Error logs of development frontend (if error in startup)
-        if: ${{ failure() }}
-        run: |
-          docker compose -f docker/docker-compose.yml logs
       # Shutdown our containers
       - name: Shutdown running Docker containers
         run: |
-          docker compose -f docker/docker-compose.yml -f docker/docker-compose-rest.yml down
+          docker compose -f docker/docker-compose-dist.yml -f docker/docker-compose-rest.yml down
