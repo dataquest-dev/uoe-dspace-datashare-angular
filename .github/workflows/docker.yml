@@ -1,4 +1,5 @@
-# Edinburgh DataShare Docker image build for GitHub Container Registry (ghcr.io/uoemainlibrary/datashare)
+# Edinburgh DataShare Docker image build for GitHub Container Registry (ghcr.io/uoemainlibrary/datashare).
+# The dataquest-dev fork publishes its own images to ghcr.io/dataquest-dev/datashare.
 name: Docker images
 
 # Run this Build for all pushes to the DataShare branch, or tagged releases (e.g. "5.0.5").
@@ -50,13 +51,13 @@ jobs:
   # Build/Push the 'datashare/dspace-angular' image ('-dist' tag)
   #############################################################
   dspace-angular-dist:
-    # Only 'UoEMainLibrary/dspace-datashare-angular' publishes images. PRs never publish, so they also run on forked repos.
-    if: github.event_name == 'pull_request' || github.repository == 'uoemainlibrary/dspace-datashare-angular'
+    # Only UoEMainLibrary and dataquest-dev publish images. PRs never publish, so they also run on forked repos.
+    if: github.event_name == 'pull_request' || github.repository_owner == 'UoEMainLibrary' || github.repository_owner == 'dataquest-dev'
     # Use the reusable-docker-build.yml script from our backend repo to build our Docker image
-    uses: dataquest-dev/uoe-dspace-datashare-backend/.github/workflows/reusable-docker-build.yml@uoe/docker-images-ghcr
+    uses: dataquest-dev/uoe-dspace-datashare-backend/.github/workflows/reusable-docker-build.yml@datashare-UoEMainLibrary-dspace-8_x
     with:
       build_id: dspace-angular-dist
-      image_name: uoemainlibrary/datashare/dspace-angular
+      image_name: ${{ github.repository_owner == 'dataquest-dev' && 'dataquest-dev' || 'uoemainlibrary' }}/datashare/dspace-angular
       dockerfile_path: ./Dockerfile.dist
       # As this is a "dist" (production) image, its tags are all suffixed with "-dist".
       # This is the tag which 'docker/docker-compose-dist.yml' looks for.
@@ -66,8 +67,8 @@ jobs:
   # Test Deployment via Docker to ensure newly built images are working properly
   #################################################################################
   docker-deploy:
-    # Only 'UoEMainLibrary/dspace-datashare-angular' publishes images. PRs never publish, so they also run on forked repos.
-    if: github.event_name == 'pull_request' || github.repository == 'uoemainlibrary/dspace-datashare-angular'
+    # Only UoEMainLibrary and dataquest-dev publish images. PRs never publish, so they also run on forked repos.
+    if: github.event_name == 'pull_request' || github.repository_owner == 'UoEMainLibrary' || github.repository_owner == 'dataquest-dev'
     runs-on: ubuntu-latest
     # Must run after the image is built
     needs: dspace-angular-dist
@@ -130,7 +131,7 @@ jobs:
         # Specify the GHCR copy of the production frontend, so that we use the newly built image
         env:
           DOCKER_REGISTRY: ghcr.io
-          DOCKER_OWNER: uoemainlibrary/datashare
+          DOCKER_OWNER: ${{ github.repository_owner == 'dataquest-dev' && 'dataquest-dev' || 'uoemainlibrary' }}/datashare
           # If this is a PR, use the base branch name. Else, just use the branch (or tag) name.
           DSPACE_VER: ${{ github.base_ref || github.ref_name }}
         run: |
